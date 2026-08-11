@@ -1,0 +1,1 @@
+config.json run/ __pycache__/ *.pyc 

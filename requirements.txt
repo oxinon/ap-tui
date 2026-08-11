@@ -1,0 +1,4 @@
+# Keine externen Python-Pakete mehr nötig.
+# ap_tui.py nutzt ausschließlich die Standardbibliothek (curses, json,
+# subprocess, ipaddress, ...). Diese Datei existiert nur noch, falls
+# run.sh oder andere Tooling-Skripte danach suchen.
