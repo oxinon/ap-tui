@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Startet das Access-Point-Terminal-Dashboard mit den nötigen Root-Rechten.
+# Starts the access point terminal dashboard with the required root privileges.
 set -e
 cd "$(dirname "$0")"
 
 if [ "$EUID" -ne 0 ]; then
-    echo "Starte mit sudo neu (root wird für ip/iw/hostapd/dnsmasq/iptables benötigt) …"
+    echo "Restarting with sudo (root is needed for ip/iw/hostapd/dnsmasq/iptables) …"
     exec sudo -E "$0" "$@"
 fi
 
-# Sicherstellen, dass /usr/sbin & /sbin im PATH sind (dort liegen iw,
-# hostapd, dnsmasq, iptables) - "sudo -E" gibt sonst nur das PATH des
-# aufrufenden Nutzers weiter, dem diese Verzeichnisse oft fehlen.
+# Make sure /usr/sbin & /sbin are in PATH (that is where iw, hostapd,
+# dnsmasq and iptables live) - otherwise "sudo -E" only passes on the
+# calling user's PATH, which often lacks these directories.
 export PATH="/usr/sbin:/sbin:/usr/bin:/bin:$PATH"
 
-# Keine externen Python-Pakete mehr nötig (kein Flask) - curses & json
-# sind Teil der Python-Standardbibliothek.
+# No external Python packages needed any more (no Flask) - curses & json
+# are part of the Python standard library.
 exec python3 ap_tui.py "$@"

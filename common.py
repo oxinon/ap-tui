@@ -1,11 +1,11 @@
-"""Gemeinsame Helfer für alle ox-* Terminal-Tools."""
+"""Shared helpers for the terminal tools."""
 import os
 import sys
 import shutil
 
 
 class C:
-    """ANSI-Farbcodes für Terminal-Ausgabe."""
+    """ANSI colour codes for terminal output."""
     RESET = "\033[0m"
     BOLD = "\033[1m"
     DIM = "\033[2m"
@@ -37,5 +37,5 @@ def hr(char="─", width=None):
 
 
 def die(msg, code=1):
-    print(f"{C.BR_RED}[FEHLER]{C.RESET} {msg}", file=sys.stderr)
+    print(f"{C.BR_RED}[ERROR]{C.RESET} {msg}", file=sys.stderr)
     sys.exit(code)

@@ -1,10 +1,10 @@
 """
 ap_manager.py
-Kernlogik für den Access-Point-Webclient: erkennt WLAN-Schnittstellen und
-deren Fähigkeiten, erzeugt hostapd-/dnsmasq-Konfigurationen, startet/stoppt
-den Access Point und liest Status sowie verbundene Geräte aus.
+Core logic of the access point dashboard: detects Wi-Fi interfaces and
+their capabilities, generates hostapd/dnsmasq configurations, starts/stops
+the access point and reads status and connected devices.
 
-Muss als root laufen (ip/iw/iptables/hostapd/dnsmasq brauchen Root-Rechte).
+Must run as root (ip/iw/iptables/hostapd/dnsmasq need root privileges).
 """
 
 import os
@@ -26,12 +26,12 @@ DNSMASQ_CONF = os.path.join(RUN_DIR, "dnsmasq.conf")
 DNSMASQ_LEASES = os.path.join(RUN_DIR, "dnsmasq.leases")
 HOSTAPD_LOG = os.path.join(RUN_DIR, "hostapd.log")
 DNSMASQ_LOG = os.path.join(RUN_DIR, "dnsmasq.log")
-# Persistierter Laufzeitzustand (PIDs + aktive Konfiguration). Damit kann ein
-# neu gestarteter ap_tui.py-Prozess erkennen, dass hostapd/dnsmasq aus einer
-# vorherigen Sitzung noch laufen, und sie weiterhin stoppen bzw. die
-# Konfiguration ändern - sonst denkt eine frische AccessPoint()-Instanz nach
-# einem Neustart des Dashboards fälschlich, der AP sei gestoppt, obwohl das
-# Interface noch vom alten hostapd belegt ist.
+# Persisted runtime state (PIDs + active configuration). This lets a newly
+# started ap_tui.py process detect that hostapd/dnsmasq from a previous
+# session are still running, and still stop them or change the
+# configuration - otherwise a fresh AccessPoint() instance would wrongly
+# assume after a dashboard restart that the AP is stopped, although the
+# interface is still held by the old hostapd.
 STATE_PATH = os.path.join(RUN_DIR, "state.json")
 
 # 80MHz-Kanalbreite: Startkanal -> VHT-Mittenfrequenz-Index (Standard-Segmente)
@@ -46,16 +46,16 @@ VHT80_CENTER = {
 
 
 def run(cmd, check=False, capture=True):
-    """Führt einen Befehl aus (Liste, kein shell=True). Gibt CompletedProcess zurück.
-    Falls das Binary fehlt, wird ein leeres "Fehlschlag"-Ergebnis simuliert,
-    statt die Anwendung mit FileNotFoundError abstürzen zu lassen."""
+    """Runs a command (list, no shell=True). Returns CompletedProcess.
+    If the binary is missing, an empty "failure" result is simulated
+    instead of letting the application crash with FileNotFoundError."""
     try:
         return subprocess.run(
             cmd, capture_output=capture, text=True,
             check=check, timeout=15
         )
     except FileNotFoundError:
-        return subprocess.CompletedProcess(cmd, returncode=127, stdout="", stderr=f"{cmd[0]}: nicht gefunden")
+        return subprocess.CompletedProcess(cmd, returncode=127, stdout="", stderr=f"{cmd[0]}: not found")
 
 
 def which_ok(binary):
@@ -63,11 +63,11 @@ def which_ok(binary):
 
 
 # ─────────────────────────────────────────────────────────
-# Interface- und Fähigkeiten-Erkennung
+# Interface and capability detection
 # ─────────────────────────────────────────────────────────
 
 def list_wireless_interfaces():
-    """Liste aller WLAN-Interfaces mit zugehörigem phy, Treiber, USB-ID."""
+    """List of all Wi-Fi interfaces with their phy, driver and USB ID."""
     result = []
     proc = run(["iw", "dev"])
     if proc.returncode != 0:
@@ -104,7 +104,7 @@ def get_driver(ifname):
 
 
 def get_usb_id(ifname):
-    """Läuft den sysfs-Baum hoch, bis idVendor/idProduct gefunden werden (USB-Geräte)."""
+    """Walks up the sysfs tree until idVendor/idProduct are found (USB devices)."""
     dev_path = f"/sys/class/net/{ifname}/device"
     try:
         real = os.path.realpath(dev_path)
@@ -140,7 +140,7 @@ def is_interface_up(ifname):
 
 
 def get_phy_capabilities(phy):
-    """Parst `iw phy <phy> info`: unterstützte Modi, Bänder/Kanäle, HT/VHT."""
+    """Parses `iw phy <phy> info`: supported modes, bands/channels, HT/VHT."""
     proc = run(["iw", "phy", phy, "info"])
     text = proc.stdout
     if proc.returncode != 0 or not text:
@@ -197,7 +197,7 @@ def get_regulatory_domain():
 
 
 def list_candidate_uplinks(exclude_ifname=None):
-    """Interfaces (nicht das AP-Interface), die aktuell eine IP/Route haben könnten."""
+    """Interfaces (not the AP interface) that may currently have an IP/route."""
     result = []
     proc = run(["ip", "-o", "link", "show"])
     for line in proc.stdout.splitlines():
@@ -214,16 +214,16 @@ def list_candidate_uplinks(exclude_ifname=None):
 
 
 # ─────────────────────────────────────────────────────────
-# Konfigurationsdateien erzeugen
+# Generate configuration files
 # ─────────────────────────────────────────────────────────
 
 def build_hostapd_conf(cfg):
     iface = cfg["iface"]
     ssid = cfg["ssid"]
     channel = int(cfg["channel"])
-    band = cfg["band"]  # "2.4" oder "5"
+    band = cfg["band"]  # "2.4" or "5"
     width = cfg.get("width", "20")
-    standard = cfg.get("standard", "n")  # "n", "ac" (nur 5GHz) oder "ax"
+    standard = cfg.get("standard", "n")  # "n", "ac" (5 GHz only) or "ax"
     hidden = cfg.get("hidden", False)
     password = cfg.get("password", "")
 
@@ -292,7 +292,7 @@ def build_dnsmasq_conf(cfg):
     lines = [
         f"interface={iface}",
         "bind-interfaces",
-        "port=0",  # Kein DNS-Server, nur DHCP -> keine Kollision mit systemd-resolved
+        "port=0",  # no DNS server, DHCP only -> no collision with systemd-resolved
         f"dhcp-range={dhcp_start},{dhcp_end},{netmask},12h",
         f"dhcp-option=3,{ap_ip}",
         f"dhcp-option=6,{dns_upstream}",
@@ -303,13 +303,13 @@ def build_dnsmasq_conf(cfg):
 
 
 # ─────────────────────────────────────────────────────────
-# Laufzeitzustand über Prozess-Neustarts hinweg (PID-Datei)
+# Runtime state across process restarts (PID file)
 # ─────────────────────────────────────────────────────────
 
 def _proc_alive(pid, name_hint=None):
-    """Prüft, ob ein Prozess mit dieser PID noch lebt (und optional, ob sein
-    Name zum erwarteten Programm passt, um PID-Wiederverwendung nach einem
-    Reboot/Prozess-Recycling auszuschließen)."""
+    """Checks whether a process with this PID is still alive (and optionally
+    whether its name matches the expected program, to rule out PID reuse
+    after a reboot/process recycling)."""
     if not pid:
         return False
     try:
@@ -317,7 +317,7 @@ def _proc_alive(pid, name_hint=None):
     except ProcessLookupError:
         return False
     except PermissionError:
-        pass  # Prozess existiert, nur (theoretisch) kein Signal-Recht
+        pass  # process exists, just (in theory) no permission to signal it
     except OSError:
         return False
     if name_hint:
@@ -325,17 +325,17 @@ def _proc_alive(pid, name_hint=None):
             with open(f"/proc/{pid}/comm") as f:
                 comm = f.read().strip()
         except OSError:
-            return True  # comm nicht lesbar -> nicht zu streng sein
+            return True  # comm not readable -> don't be too strict
         if comm != name_hint:
             return False
     return True
 
 
 def _terminate_process(proc, pid, timeout=5):
-    """Beendet einen Prozess sauber (SIGTERM, dann SIGKILL) - egal ob wir
-    noch das Popen-Handle besitzen (gleicher Python-Prozess hat ihn
-    gestartet) oder nur die PID aus einer vorherigen Sitzung kennen (Dashboard
-    wurde neu gestartet, während hostapd/dnsmasq weiterliefen)."""
+    """Terminates a process cleanly (SIGTERM, then SIGKILL) - whether we still
+    hold the Popen handle (the same Python process started it) or only know
+    the PID from a previous session (the dashboard was restarted while
+    hostapd/dnsmasq kept running)."""
     if proc is not None:
         if proc.poll() is None:
             proc.send_signal(signal.SIGTERM)
@@ -390,17 +390,17 @@ class AccessPoint:
         self._adopt_running_state()
 
     def _adopt_running_state(self):
-        """Nach einem Neustart des Dashboards (neuer Python-Prozess ohne die
-        alten Popen-Handles) prüfen, ob hostapd/dnsmasq aus einer vorherigen
-        Sitzung noch laufen, und den internen Zustand daraus rekonstruieren -
-        sonst lässt sich ein noch aktiver AP über ein neu gestartetes
-        Dashboard weder stoppen noch sauber neu konfigurieren."""
+        """After a dashboard restart (new Python process without the old Popen
+        handles), check whether hostapd/dnsmasq from a previous session are
+        still running and rebuild the internal state from that - otherwise
+        an AP that is still active could neither be stopped nor cleanly
+        reconfigured from a newly started dashboard."""
         state = _read_state()
         if not state:
             return
         hpid = state.get("hostapd_pid")
         if not _proc_alive(hpid, "hostapd"):
-            _clear_state()  # verwaister/veralteter Zustand -> aufräumen
+            _clear_state()  # orphaned/stale state -> clean up
             return
         dpid = state.get("dnsmasq_pid")
         self.hostapd_pid = hpid
@@ -440,21 +440,21 @@ class AccessPoint:
 
     def start(self, cfg):
         if self.is_running:
-            raise RuntimeError("Access Point läuft bereits. Bitte zuerst stoppen.")
+            raise RuntimeError("Access point is already running. Please stop it first.")
 
         iface = cfg["iface"]
         self.last_error = None
 
-        # 1) Interface aus NetworkManager-Verwaltung nehmen (falls vorhanden)
-        #    und eine eventuell aktive Verbindung sauber trennen (wichtig bei
-        #    Karten wie dem MT7921, die normalerweise die reguläre WLAN-
-        #    Verbindung des Rechners sind).
+        # 1) Take the interface out of NetworkManager control (if present)
+        #    and cleanly disconnect any active connection (important for
+        #    cards like the MT7921, which are normally the computer's
+        #    regular Wi-Fi connection).
         if which_ok("nmcli"):
             run(["nmcli", "device", "disconnect", iface])
             run(["nmcli", "device", "set", iface, "managed", "no"])
 
-        # 2) WLAN-rfkill-Sperre lösen (z.B. Flugmodus/Fn-Taste) und Interface
-        #    zurücksetzen, dann statische IP vergeben
+        # 2) Lift the Wi-Fi rfkill block (e.g. airplane mode/Fn key), reset the
+        #    interface, then assign the static IP
         if which_ok("rfkill"):
             run(["rfkill", "unblock", "wifi"])
         run(["ip", "link", "set", iface, "down"])
@@ -463,18 +463,18 @@ class AccessPoint:
         prefix = cfg.get("prefix", "24")
         r = run(["ip", "addr", "add", f"{cfg['ap_ip']}/{prefix}", "dev", iface])
         if r.returncode != 0:
-            self.last_error = f"IP-Zuweisung fehlgeschlagen: {r.stderr.strip()}"
+            self.last_error = f"IP assignment failed: {r.stderr.strip()}"
             raise RuntimeError(self.last_error)
 
-        # 3) Konfigurationsdateien schreiben
+        # 3) Write configuration files
         with open(HOSTAPD_CONF, "w") as f:
             f.write(build_hostapd_conf(cfg))
         with open(DNSMASQ_CONF, "w") as f:
             f.write(build_dnsmasq_conf(cfg))
-        # Alte Lease-Datei zurücksetzen
+        # Reset the old lease file
         open(DNSMASQ_LEASES, "w").close()
 
-        # 4) hostapd starten
+        # 4) Start hostapd
         hostapd_log = open(HOSTAPD_LOG, "w")
         self.hostapd_proc = subprocess.Popen(
             ["hostapd", HOSTAPD_CONF],
@@ -486,11 +486,11 @@ class AccessPoint:
             self.hostapd_proc = None
             self.hostapd_pid = None
             log_tail = _tail(HOSTAPD_LOG)
-            self.last_error = f"hostapd konnte nicht gestartet werden:\n{log_tail}"
+            self.last_error = f"hostapd could not be started:\n{log_tail}"
             self._cleanup_network(iface, cfg)
             raise RuntimeError(self.last_error)
 
-        # 5) dnsmasq starten
+        # 5) Start dnsmasq
         dnsmasq_log = open(DNSMASQ_LOG, "w")
         self.dnsmasq_proc = subprocess.Popen(
             ["dnsmasq", "--keep-in-foreground", "--conf-file=" + DNSMASQ_CONF],
@@ -500,11 +500,11 @@ class AccessPoint:
         time.sleep(1)
         if self.dnsmasq_proc.poll() is not None:
             log_tail = _tail(DNSMASQ_LOG)
-            self.last_error = f"dnsmasq konnte nicht gestartet werden:\n{log_tail}"
+            self.last_error = f"dnsmasq could not be started:\n{log_tail}"
             self.stop()
             raise RuntimeError(self.last_error)
 
-        # 6) Internet-Weiterleitung (NAT) einrichten
+        # 6) Set up internet forwarding (NAT)
         if cfg.get("share_internet") and cfg.get("uplink"):
             self._enable_nat(iface, cfg["uplink"])
             self.nat_uplink = cfg["uplink"]
@@ -517,7 +517,7 @@ class AccessPoint:
         return True
 
     def _enable_nat(self, iface, uplink):
-        # ip_forward Ausgangszustand merken
+        # remember the original ip_forward state
         try:
             with open("/proc/sys/net/ipv4/ip_forward") as f:
                 self.ip_forward_was_enabled = f.read().strip() == "1"
@@ -584,7 +584,7 @@ class AccessPoint:
         }
 
     def get_clients(self):
-        """Verbundene Geräte via `iw station dump` + dnsmasq-Leases."""
+        """Connected devices via `iw station dump` + dnsmasq leases."""
         if not self.is_running or not self.active_cfg:
             return []
         iface = self.active_cfg["iface"]
@@ -660,7 +660,7 @@ def check_binaries():
 
 
 # ─────────────────────────────────────────────────────────
-# Autostart beim Systemboot (systemd)
+# Autostart at system boot (systemd)
 # ─────────────────────────────────────────────────────────
 
 SYSTEMD_UNIT_PATH = "/etc/systemd/system/ap-tui.service"
@@ -670,7 +670,7 @@ SYSTEMD_UNIT_NAME = "ap-tui.service"
 def _systemd_unit_content():
     python_bin = shutil.which("python3") or "/usr/bin/python3"
     return f"""[Unit]
-Description=Access Point Terminal-Dashboard (Autostart-Dienst)
+Description=Access point terminal dashboard (autostart service)
 After=network.target
 
 [Service]
@@ -698,13 +698,13 @@ def autostart_status():
 
 def autostart_enable():
     if not which_ok("systemctl"):
-        raise RuntimeError("systemctl nicht gefunden - Autostart nur mit systemd möglich.")
+        raise RuntimeError("systemctl not found - autostart is only possible with systemd.")
     with open(SYSTEMD_UNIT_PATH, "w") as f:
         f.write(_systemd_unit_content())
     run(["systemctl", "daemon-reload"])
     r = run(["systemctl", "enable", SYSTEMD_UNIT_NAME])
     if r.returncode != 0:
-        raise RuntimeError(f"systemctl enable fehlgeschlagen: {r.stderr.strip()}")
+        raise RuntimeError(f"systemctl enable failed: {r.stderr.strip()}")
     return True
 
 

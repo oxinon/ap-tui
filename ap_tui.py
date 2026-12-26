@@ -2,31 +2,31 @@
 """
 ap-tui — Access Point Dashboard (Terminal)
 
-Terminal-Ersatz für das bisherige Flask-Webdashboard (app.py). Nutzt
-weiterhin die unveränderte Kernlogik aus ap_manager.py (Interface-
-Erkennung, hostapd/dnsmasq-Steuerung, NAT, Autostart) — nur die
-Oberfläche ist jetzt eine curses-TUI im Stil von hmradio.py /
-dockerdash.py / news.py / skript.py, statt eines Webservers.
+Terminal replacement for the former Flask web dashboard. It still uses
+the unchanged core logic from ap_manager.py (interface detection,
+hostapd/dnsmasq control, NAT, autostart) — only the user interface is
+now a curses TUI in the style of hmradio.py / dockerdash.py / news.py /
+skript.py instead of a web server.
 
-Enthält ALLE Funktionen der bisherigen Web-GUI:
-    - WLAN-Schnittstellen erkennen (inkl. Fähigkeiten: AP-Modus, HT/VHT/HE,
-      Kanäle je Band, DFS-Warnung, Treiber, USB-ID)
-    - Uplink-Schnittstelle für Internet-Weiterleitung wählen
-    - Vollständige Konfiguration bearbeiten (SSID, Passwort, Band, Kanal,
-      Kanalbreite, WLAN-Standard, versteckte SSID, AP-IP, Netzmaske,
-      DHCP-Bereich, DNS, NAT/Internet-Weiterleitung)
-    - Access Point starten/stoppen, Live-Status & verbundene Geräte
-    - Autostart beim Systemboot (systemd) ein-/ausschalten
-    - Regulierungsdomäne & fehlende Programme (hostapd/dnsmasq/iw/...) anzeigen
+Contains ALL functions of the former web GUI:
+    - detect Wi-Fi interfaces (incl. capabilities: AP mode, HT/VHT/HE,
+      channels per band, DFS warning, driver, USB ID)
+    - choose the uplink interface for internet forwarding
+    - edit the complete configuration (SSID, password, band, channel,
+      channel width, Wi-Fi standard, hidden SSID, AP IP, netmask,
+      DHCP range, DNS, NAT/internet forwarding)
+    - start/stop the access point, live status & connected devices
+    - enable/disable autostart at system boot (systemd)
+    - show the regulatory domain & missing programs (hostapd/dnsmasq/iw/...)
 
-Bedienung (Dashboard):
-    c / e     Konfiguration bearbeiten
-    s         Access Point starten / stoppen
-    a         Autostart beim Systemboot ein-/ausschalten
-    r         Ansicht aktualisieren (Interfaces, Regdomain, Binaries)
-    q         Beenden
+Keys (dashboard):
+    c / e     edit configuration
+    s         start / stop the access point
+    a         enable / disable autostart at system boot
+    r         refresh the view (interfaces, regdomain, binaries)
+    q         quit
 
-Muss als root laufen (ip/iw/hostapd/dnsmasq/iptables brauchen Root-Rechte).
+Must run as root (ip/iw/hostapd/dnsmasq/iptables need root privileges).
 """
 import argparse
 import curses
@@ -46,7 +46,7 @@ CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 
 DEFAULT_CONFIG = {
     "iface": "",
-    "ssid": "MeinAccessPoint",
+    "ssid": "MyAccessPoint",
     "password": "",
     "band": "2.4",
     "channel": 6,
@@ -66,7 +66,7 @@ DEFAULT_CONFIG = {
 
 
 # ─────────────────────────────────────────────────────────
-# Konfiguration laden / speichern / validieren
+# Load / save / validate configuration
 # ─────────────────────────────────────────────────────────
 
 def load_config():
@@ -89,13 +89,13 @@ def save_config(cfg):
 
 def validate_ssid(v):
     if not v or len(v) > 32:
-        return "SSID muss 1-32 Zeichen lang sein."
+        return "SSID must be 1-32 characters long."
     return None
 
 
 def validate_password(v):
     if v and len(v) < 8:
-        return "Mindestens 8 Zeichen (oder leer lassen für offenes Netz)."
+        return "At least 8 characters (or leave empty for an open network)."
     return None
 
 
@@ -103,7 +103,7 @@ def validate_ipv4(v):
     try:
         ipaddress.IPv4Address(v)
     except ValueError:
-        return "Ungültige IPv4-Adresse."
+        return "Invalid IPv4 address."
     return None
 
 
@@ -111,20 +111,20 @@ def validate_prefix(v):
     try:
         n = int(v)
     except ValueError:
-        return "Prefix muss eine Zahl sein (z.B. 24)."
+        return "Prefix must be a number (e.g. 24)."
     if not (0 <= n <= 32):
-        return "Prefix muss zwischen 0 und 32 liegen."
+        return "Prefix must be between 0 and 32."
     return None
 
 
 def validate_nonempty(v):
     if not v.strip():
-        return "Darf nicht leer sein."
+        return "Must not be empty."
     return None
 
 
 def validate_config_full(cfg):
-    """Grobe Endkontrolle vor dem Speichern (Pendant zu validate_config() aus app.py)."""
+    """Rough final check before saving (counterpart of validate_config() in the former app.py)."""
     errors = []
     e = validate_ssid(cfg.get("ssid", ""))
     if e:
@@ -142,12 +142,12 @@ def validate_config_full(cfg):
     try:
         int(cfg.get("channel"))
     except (ValueError, TypeError):
-        errors.append("Ungültiger Kanal.")
+        errors.append("Invalid channel.")
     return errors
 
 
 # ─────────────────────────────────────────────────────────
-# Format-Helfer
+# Format helpers
 # ─────────────────────────────────────────────────────────
 
 def format_duration(seconds):
@@ -175,7 +175,7 @@ def format_bytes(n):
 
 
 # ─────────────────────────────────────────────────────────
-# curses Basis-Widgets (im Stil der anderen ox-* Tools)
+# curses base widgets (in the style of the other oxpytools tools)
 # ─────────────────────────────────────────────────────────
 
 def safe_addstr(win, y, x, text, attr=0):
@@ -216,7 +216,7 @@ def msg_box(stdscr, title, message, color=8):
     draw_box(win, 0, 0, box_h, box_w, title=title, border_pair=color)
     for i, l in enumerate(lines[:box_h - 3]):
         safe_addstr(win, 1 + i, 2, l[:box_w - 4], curses.color_pair(8))
-    safe_addstr(win, box_h - 1, 2, "Beliebige Taste zum Schließen ...", curses.A_DIM)
+    safe_addstr(win, box_h - 1, 2, "Press any key to close ...", curses.A_DIM)
     win.refresh()
     win.getch()
 
@@ -229,9 +229,9 @@ def confirm(stdscr, message, danger=False):
     win = curses.newwin(box_h, box_w, y0, x0)
     win.keypad(True)
     color = 7 if danger else 6
-    draw_box(win, 0, 0, box_h, box_w, title="Bestätigen", border_pair=color)
+    draw_box(win, 0, 0, box_h, box_w, title="Confirm", border_pair=color)
     safe_addstr(win, 1, 2, message[:box_w - 4], curses.color_pair(color) | curses.A_BOLD)
-    safe_addstr(win, 3, 2, "j / Enter = Ja      n / Esc = Nein", curses.A_DIM)
+    safe_addstr(win, 3, 2, "y / Enter = Yes      n / Esc = No", curses.A_DIM)
     win.refresh()
     while True:
         key = win.getch()
@@ -242,7 +242,7 @@ def confirm(stdscr, message, danger=False):
 
 
 def prompt_text(stdscr, title, initial="", validator=None, hint=""):
-    """Modales Eingabefeld. Gibt den String zurück oder None bei Abbruch (Esc)."""
+    """Modal input field. Returns the string, or None on cancel (Esc)."""
     curses.curs_set(1)
     h, w = stdscr.getmaxyx()
     box_w = clamp(max(50, len(title) + 10, len(hint) + 6), 30, w - 4)
@@ -264,7 +264,7 @@ def prompt_text(stdscr, title, initial="", validator=None, hint=""):
                 safe_addstr(win, 3, 2, hint[:box_w - 4], curses.A_DIM)
             if err:
                 safe_addstr(win, 4, 2, err[:box_w - 4], curses.color_pair(7) | curses.A_BOLD)
-            safe_addstr(win, box_h - 1, 2, "Enter: OK    Esc: Abbrechen", curses.A_DIM)
+            safe_addstr(win, box_h - 1, 2, "Enter: OK    Esc: cancel", curses.A_DIM)
             try:
                 win.move(2, 2 + min(len(visible), box_w - 5))
             except curses.error:
@@ -305,9 +305,9 @@ def prompt_text(stdscr, title, initial="", validator=None, hint=""):
 
 
 def pick_from_list(stdscr, title, items, render_fn, initial=0):
-    """Modale Auswahlliste. Gibt den Index zurück oder None bei Abbruch/leer."""
+    """Modal selection list. Returns the index, or None on cancel/empty."""
     if not items:
-        msg_box(stdscr, title, "Keine Einträge gefunden.", color=6)
+        msg_box(stdscr, title, "No entries found.", color=6)
         return None
 
     sel = clamp(initial, 0, len(items) - 1)
@@ -334,7 +334,7 @@ def pick_from_list(stdscr, title, items, render_fn, initial=0):
             attr = curses.color_pair(4) | curses.A_BOLD if idx == sel else curses.color_pair(8)
             safe_addstr(win, 1 + i, 2, line, attr)
 
-        safe_addstr(win, box_h - 1, 2, "↑/↓ wählen   Enter bestätigen   Esc abbrechen"[:box_w - 4], curses.A_DIM)
+        safe_addstr(win, box_h - 1, 2, "↑/↓ select   Enter confirm   Esc cancel"[:box_w - 4], curses.A_DIM)
         win.refresh()
 
         key = win.getch()
@@ -353,7 +353,7 @@ def pick_from_list(stdscr, title, items, render_fn, initial=0):
 
 
 # ─────────────────────────────────────────────────────────
-# Hintergrund-Monitor (Status + Clients pollen, ohne die UI zu blockieren)
+# Background monitor (polls status + clients without blocking the UI)
 # ─────────────────────────────────────────────────────────
 
 class APMonitor:
@@ -398,7 +398,7 @@ class APMonitor:
 
 
 # ─────────────────────────────────────────────────────────
-# Auswahl-Dialoge: Interface / Uplink / Kanal
+# Selection dialogs: interface / uplink / channel
 # ─────────────────────────────────────────────────────────
 
 def render_iface(item):
@@ -416,7 +416,7 @@ def render_uplink(item):
 
 def render_channel(item):
     dfs = "  ⚠ DFS" if item.get("dfs") else ""
-    return f"Kanal {item['channel']:<4} ({item['freq']:.0f} MHz){dfs}"
+    return f"Channel {item['channel']:<4} ({item['freq']:.0f} MHz){dfs}"
 
 
 def get_interfaces_with_caps():
@@ -429,15 +429,15 @@ def get_interfaces_with_caps():
 def iface_picker(stdscr, cfg):
     interfaces = get_interfaces_with_caps()
     if not interfaces:
-        msg_box(stdscr, "WLAN-Schnittstellen", "Keine WLAN-Schnittstellen gefunden (iw dev liefert nichts).", color=7)
+        msg_box(stdscr, "Wi-Fi interfaces", "No Wi-Fi interfaces found (iw dev returns nothing).", color=7)
         return None
     initial = next((i for i, it in enumerate(interfaces) if it["ifname"] == cfg.get("iface")), 0)
-    idx = pick_from_list(stdscr, "WLAN-Schnittstelle wählen", interfaces, render_iface, initial)
+    idx = pick_from_list(stdscr, "Choose Wi-Fi interface", interfaces, render_iface, initial)
     if idx is None:
         return None
     chosen = interfaces[idx]
     if chosen.get("capabilities") and not chosen["capabilities"].get("ap_capable"):
-        if not confirm(stdscr, f"{chosen['ifname']} meldet keinen AP-Modus. Trotzdem wählen?", danger=True):
+        if not confirm(stdscr, f"{chosen['ifname']} reports no AP mode. Choose it anyway?", danger=True):
             return None
     return chosen["ifname"]
 
@@ -445,10 +445,10 @@ def iface_picker(stdscr, cfg):
 def uplink_picker(stdscr, cfg):
     uplinks = ap_manager.list_candidate_uplinks(exclude_ifname=cfg.get("iface"))
     if not uplinks:
-        msg_box(stdscr, "Uplink-Schnittstelle", "Keine weiteren Netzwerkschnittstellen gefunden.", color=6)
+        msg_box(stdscr, "Uplink interface", "No other network interfaces found.", color=6)
         return None
     initial = next((i for i, it in enumerate(uplinks) if it["ifname"] == cfg.get("uplink")), 0)
-    idx = pick_from_list(stdscr, "Uplink-Schnittstelle wählen", uplinks, render_uplink, initial)
+    idx = pick_from_list(stdscr, "Choose uplink interface", uplinks, render_uplink, initial)
     if idx is None:
         return None
     return uplinks[idx]["ifname"]
@@ -466,24 +466,24 @@ def channel_picker(stdscr, cfg):
 
     if not channels:
         return prompt_text(
-            stdscr, "Kanal (manuell)", str(cfg.get("channel", "")),
-            validator=lambda v: None if v.strip().isdigit() else "Kanal muss eine Zahl sein.",
-            hint="Keine Kanalliste erkannt (Interface/iw fehlt) - Kanalnummer manuell eingeben.",
+            stdscr, "Channel (manual)", str(cfg.get("channel", "")),
+            validator=lambda v: None if v.strip().isdigit() else "Channel must be a number.",
+            hint="No channel list detected (interface/iw missing) - enter the channel number manually.",
         )
 
     initial = next((i for i, c in enumerate(channels) if str(c["channel"]) == str(cfg.get("channel"))), 0)
-    idx = pick_from_list(stdscr, f"Kanal wählen ({band} GHz)", channels, render_channel, initial)
+    idx = pick_from_list(stdscr, f"Choose channel ({band} GHz)", channels, render_channel, initial)
     if idx is None:
         return None
     chosen = channels[idx]
     if chosen.get("dfs"):
-        if not confirm(stdscr, f"Kanal {chosen['channel']} nutzt DFS/Radar-Erkennung. Trotzdem wählen?", danger=True):
+        if not confirm(stdscr, f"Channel {chosen['channel']} uses DFS/radar detection. Choose it anyway?", danger=True):
             return None
     return str(chosen["channel"])
 
 
 # ─────────────────────────────────────────────────────────
-# Konfigurations-Editor
+# Configuration editor
 # ─────────────────────────────────────────────────────────
 
 def band_choices(cfg):
@@ -500,40 +500,40 @@ def width_choices(cfg):
 
 def field_defs():
     return [
-        {"key": "iface", "label": "WLAN-Schnittstelle", "kind": "iface"},
+        {"key": "iface", "label": "Wi-Fi interface", "kind": "iface"},
         {"key": "ssid", "label": "SSID", "kind": "text", "validator": validate_ssid},
-        {"key": "password", "label": "Passwort (leer = offenes Netz)", "kind": "text", "validator": validate_password},
+        {"key": "password", "label": "Password (empty = open network)", "kind": "text", "validator": validate_password},
         {"key": "band", "label": "Band (GHz)", "kind": "choice", "choices_fn": band_choices},
-        {"key": "channel", "label": "Kanal", "kind": "channel"},
-        {"key": "width", "label": "Kanalbreite (MHz)", "kind": "choice", "choices_fn": width_choices},
-        {"key": "standard", "label": "WLAN-Standard", "kind": "choice", "choices_fn": standard_choices},
-        {"key": "hidden", "label": "SSID versteckt", "kind": "bool"},
-        {"key": "ap_ip", "label": "AP-IP-Adresse", "kind": "text", "validator": validate_ipv4},
+        {"key": "channel", "label": "Channel", "kind": "channel"},
+        {"key": "width", "label": "Channel width (MHz)", "kind": "choice", "choices_fn": width_choices},
+        {"key": "standard", "label": "Wi-Fi standard", "kind": "choice", "choices_fn": standard_choices},
+        {"key": "hidden", "label": "Hidden SSID", "kind": "bool"},
+        {"key": "ap_ip", "label": "AP IP address", "kind": "text", "validator": validate_ipv4},
         {"key": "prefix", "label": "Prefix (CIDR)", "kind": "text", "validator": validate_prefix},
-        {"key": "netmask", "label": "Netzmaske", "kind": "text", "validator": validate_nonempty},
-        {"key": "dhcp_start", "label": "DHCP-Start", "kind": "text", "validator": validate_ipv4},
-        {"key": "dhcp_end", "label": "DHCP-Ende", "kind": "text", "validator": validate_ipv4},
-        {"key": "dns", "label": "DNS-Server", "kind": "text", "validator": validate_nonempty},
-        {"key": "share_internet", "label": "Internet-Weiterleitung (NAT)", "kind": "bool"},
-        {"key": "uplink", "label": "Uplink-Schnittstelle", "kind": "uplink"},
+        {"key": "netmask", "label": "Netmask", "kind": "text", "validator": validate_nonempty},
+        {"key": "dhcp_start", "label": "DHCP start", "kind": "text", "validator": validate_ipv4},
+        {"key": "dhcp_end", "label": "DHCP end", "kind": "text", "validator": validate_ipv4},
+        {"key": "dns", "label": "DNS server", "kind": "text", "validator": validate_nonempty},
+        {"key": "share_internet", "label": "Internet forwarding (NAT)", "kind": "bool"},
+        {"key": "uplink", "label": "Uplink interface", "kind": "uplink"},
     ]
 
 
 def field_value_str(cfg, f):
     v = cfg.get(f["key"])
     if f["kind"] == "bool":
-        return "Ja" if v else "Nein"
+        return "Yes" if v else "No"
     if f["key"] == "password":
-        return ("•" * min(len(v), 16)) if v else "(offen, kein Passwort)"
+        return ("•" * min(len(v), 16)) if v else "(open, no password)"
     if f["key"] == "uplink" and not cfg.get("share_internet"):
-        return f"{v or '–'}  (Weiterleitung aus)"
+        return f"{v or '–'}  (forwarding off)"
     if v in (None, ""):
         return "–"
     return str(v)
 
 
 def run_config_editor(stdscr, cfg):
-    """Bearbeitet eine Arbeitskopie von cfg. Speichert erst bei 's', verwirft bei Esc."""
+    """Edits a working copy of cfg. Saves only on 's', discards on Esc."""
     wcfg = dict(cfg)
     fields = field_defs()
     sel = 0
@@ -555,12 +555,12 @@ def run_config_editor(stdscr, cfg):
 
         y = 2
         box_w = clamp(w - 4, 40, w - 2)
-        # Platz für Statuszeile, Tastenkürzel und eine freie Zeile ganz
-        # unten reservieren (siehe Kommentar in draw_dashboard), damit die
-        # Fußzeile nie auf der allerletzten Terminalzeile landet.
+        # Reserve space for the status line, the key hints and one free line
+        # at the very bottom (see the comment in draw_dashboard), so the
+        # footer never ends up on the very last terminal line.
         max_box_h = max(h - 8, 6)
         box_h = clamp(len(fields) + 3, 8, max_box_h)
-        draw_box(stdscr, y, 2, box_h, box_w, title="Felder")
+        draw_box(stdscr, y, 2, box_h, box_w, title="Fields")
 
         visible = box_h - 2
         scroll = 0 if sel < visible else sel - visible + 1
@@ -581,7 +581,7 @@ def run_config_editor(stdscr, cfg):
             safe_addstr(stdscr, footer_y, 2, status_msg[:w - 4], curses.color_pair(6))
             footer_y += 1
         safe_addstr(stdscr, min(footer_y, h - 2), 2,
-                    "↑/↓ wählen   Enter bearbeiten/wählen   s speichern & zurück   Esc verwerfen",
+                    "↑/↓ select   Enter edit/choose   s save & back   Esc discard",
                     curses.color_pair(3))
 
         stdscr.refresh()
@@ -595,13 +595,13 @@ def run_config_editor(stdscr, cfg):
         elif key in (curses.KEY_DOWN, ord('j')):
             sel = (sel + 1) % len(fields)
         elif key == 27:  # Esc
-            if changed and not confirm(stdscr, "Änderungen verwerfen?", danger=True):
+            if changed and not confirm(stdscr, "Discard changes?", danger=True):
                 continue
             return cfg, False
         elif key == ord('s'):
             errors = validate_config_full(wcfg)
             if errors:
-                msg_box(stdscr, "Ungültige Konfiguration", "\n".join(errors), color=7)
+                msg_box(stdscr, "Invalid configuration", "\n".join(errors), color=7)
                 continue
             save_config(wcfg)
             return wcfg, changed
@@ -650,15 +650,15 @@ def run_config_editor(stdscr, cfg):
 # Dashboard
 # ─────────────────────────────────────────────────────────
 
-# Mindestgröße, ab der das Dashboard-Layout noch sauber passt (zwei
-# nebeneinander liegende Boxen + Geräteliste + Fußzeile). Darunter zeigen
-# wir lieber einen klaren Hinweis statt eines kaputt umgebrochenen Layouts.
+# Minimum size at which the dashboard layout still fits cleanly (two
+# side-by-side boxes + device list + footer). Below that we show a clear
+# hint instead of a broken, wrapped layout.
 MIN_H, MIN_W = 22, 78
 
 
 def draw_too_small(stdscr, h, w):
     stdscr.erase()
-    msg = f"Terminal zu klein ({w}x{h}). Bitte auf mind. {MIN_W}x{MIN_H} vergrößern …"
+    msg = f"Terminal too small ({w}x{h}). Please enlarge to at least {MIN_W}x{MIN_H} …"
     row = max(h // 2, 0)
     col = max((w - len(msg)) // 2, 0)
     safe_addstr(stdscr, row, col, msg[:max(w - 1, 0)], curses.color_pair(7) | curses.A_BOLD)
@@ -681,7 +681,7 @@ def draw_dashboard(stdscr, cfg, monitor, binaries_missing, regdomain, autostart,
 
     y = 1
     if binaries_missing:
-        warn = f"⚠ Fehlende Programme: {', '.join(binaries_missing)} — bitte installieren."
+        warn = f"⚠ Missing programs: {', '.join(binaries_missing)} — please install them."
         safe_addstr(stdscr, y, 1, warn[:w - 2], curses.color_pair(7) | curses.A_BOLD)
         y += 1
 
@@ -694,18 +694,18 @@ def draw_dashboard(stdscr, cfg, monitor, binaries_missing, regdomain, autostart,
     right_w = max(avail_w - left_w - gap, 26)
     box_h = 11
 
-    # ── Box: Konfiguration ──
-    draw_box(stdscr, y, margin, box_h, left_w, title="Konfiguration")
+    # ── Box: configuration ──
+    draw_box(stdscr, y, margin, box_h, left_w, title="Configuration")
     lines = [
-        f"Interface     {cfg.get('iface') or '– (nicht gewählt)'}",
+        f"Interface     {cfg.get('iface') or '– (not chosen)'}",
         f"SSID          {cfg.get('ssid')}",
-        f"Sicherheit    {'WPA2-PSK' if cfg.get('password') else 'Offen (kein Passwort)'}",
-        f"Band/Kanal    {cfg.get('band')} GHz, Kanal {cfg.get('channel')}, {cfg.get('width')} MHz",
-        f"Standard      802.11{cfg.get('standard')}   {'(versteckt)' if cfg.get('hidden') else ''}",
+        f"Security      {'WPA2-PSK' if cfg.get('password') else 'Open (no password)'}",
+        f"Band/channel  {cfg.get('band')} GHz, channel {cfg.get('channel')}, {cfg.get('width')} MHz",
+        f"Standard      802.11{cfg.get('standard')}   {'(hidden)' if cfg.get('hidden') else ''}",
         f"AP-IP         {cfg.get('ap_ip')}/{cfg.get('prefix')}",
-        f"DHCP-Bereich  {cfg.get('dhcp_start')} – {cfg.get('dhcp_end')}",
+        f"DHCP range    {cfg.get('dhcp_start')} – {cfg.get('dhcp_end')}",
         f"DNS           {cfg.get('dns')}",
-        f"Weiterleitung {'AN → ' + cfg.get('uplink') if cfg.get('share_internet') and cfg.get('uplink') else 'AUS'}",
+        f"Forwarding    {'ON → ' + cfg.get('uplink') if cfg.get('share_internet') and cfg.get('uplink') else 'OFF'}",
     ]
     for i, l in enumerate(lines):
         safe_addstr(stdscr, y + 1 + i, margin + 2, l[:left_w - 4], curses.color_pair(8))
@@ -715,44 +715,43 @@ def draw_dashboard(stdscr, cfg, monitor, binaries_missing, regdomain, autostart,
     state_pair = curses.color_pair(2) if running else curses.color_pair(7)
     safe_addstr(stdscr, y + 1, right_x + 2, f"[{state_txt}]", state_pair | curses.A_BOLD)
     uptime_txt = format_duration(status.get("uptime_seconds")) if running else "–"
-    safe_addstr(stdscr, y + 2, right_x + 2, f"Laufzeit      {uptime_txt}", curses.color_pair(8))
+    safe_addstr(stdscr, y + 2, right_x + 2, f"Uptime        {uptime_txt}", curses.color_pair(8))
     safe_addstr(stdscr, y + 3, right_x + 2, f"Regdomain     {regdomain or '–'}", curses.color_pair(8))
-    auto_txt = "aktiv" if autostart.get("enabled") else "inaktiv"
+    auto_txt = "active" if autostart.get("enabled") else "inactive"
     auto_pair = curses.color_pair(2) if autostart.get("enabled") else curses.color_pair(8)
     safe_addstr(stdscr, y + 4, right_x + 2, "Autostart     ", curses.color_pair(8))
     safe_addstr(stdscr, y + 4, right_x + 16, auto_txt, auto_pair)
-    safe_addstr(stdscr, y + 5, right_x + 2, f"Geräte online {len(clients)}", curses.color_pair(8))
+    safe_addstr(stdscr, y + 5, right_x + 2, f"Devices       {len(clients)}", curses.color_pair(8))
     age = time.time() - last_update if last_update else 0
-    safe_addstr(stdscr, y + 6, right_x + 2, f"Update vor    {age:.0f}s", curses.color_pair(8) | curses.A_DIM)
+    safe_addstr(stdscr, y + 6, right_x + 2, f"Updated       {age:.0f}s ago", curses.color_pair(8) | curses.A_DIM)
 
     err = status.get("last_error")
     if err:
         err_line = err.splitlines()[0] if err else ""
-        safe_addstr(stdscr, y + 8, right_x + 2, "Letzter Fehler:", curses.color_pair(7) | curses.A_BOLD)
+        safe_addstr(stdscr, y + 8, right_x + 2, "Last error:", curses.color_pair(7) | curses.A_BOLD)
         safe_addstr(stdscr, y + 9, right_x + 2, err_line[:right_w - 4], curses.color_pair(7))
 
-    # ── Box: Verbundene Geräte ──
+    # ── Box: connected devices ──
     y += box_h + 1
     box_w = left_w + gap + right_w
-    # Fußzeile (Statusmeldung + Tastenkürzel) vom unteren Rand her
-    # berechnen und dabei die ALLERLETZTE Terminalzeile immer frei lassen:
-    # ncurses kann die untere rechte Zelle eines Fensters nicht beschreiben,
-    # ohne dass addstr() einen curses.error wirft (Cursor-Overflow) - der
-    # wird von safe_addstr() verschluckt, wodurch die Zeile einfach
-    # unsichtbar bleibt. Deshalb hier bewusst 1 Zeile Puffer lassen.
+    # Compute the footer (status message + key hints) from the bottom edge
+    # and always keep the VERY LAST terminal line free: ncurses cannot write
+    # the bottom-right cell of a window without addstr() raising a
+    # curses.error (cursor overflow) - safe_addstr() swallows it, so the
+    # line would simply stay invisible. Hence the deliberate 1-line buffer.
     footer_h = 2
     bottom_margin = 1
     list_bottom = max(h - footer_h - bottom_margin, y + 6)
     list_h = max(list_bottom - y, 6)
-    draw_box(stdscr, y, margin, list_h, box_w, title="Verbundene Geräte")
-    header_row = f"   {'MAC':<18}{'IP':<16}{'Hostname':<18}{'Signal':>7}  {'Dauer':<10}{'RX':>9}  {'TX':>9}"
+    draw_box(stdscr, y, margin, list_h, box_w, title="Connected devices")
+    header_row = f"   {'MAC':<18}{'IP':<16}{'Hostname':<18}{'Signal':>7}  {'Time':<10}{'RX':>9}  {'TX':>9}"
     safe_addstr(stdscr, y + 1, margin + 1, header_row[:box_w - 2], curses.color_pair(8) | curses.A_UNDERLINE)
 
     visible_rows = list_h - 3
     if not running:
-        safe_addstr(stdscr, y + 3, margin + 3, "Access Point ist gestoppt.", curses.color_pair(8) | curses.A_DIM)
+        safe_addstr(stdscr, y + 3, margin + 3, "Access point is stopped.", curses.color_pair(8) | curses.A_DIM)
     elif not clients:
-        safe_addstr(stdscr, y + 3, margin + 3, "Keine Geräte verbunden.", curses.color_pair(8) | curses.A_DIM)
+        safe_addstr(stdscr, y + 3, margin + 3, "No devices connected.", curses.color_pair(8) | curses.A_DIM)
     else:
         for i, c in enumerate(clients[:visible_rows]):
             row = y + 2 + i
@@ -769,7 +768,7 @@ def draw_dashboard(stdscr, cfg, monitor, binaries_missing, regdomain, autostart,
     footer_y = y + list_h
     safe_addstr(stdscr, footer_y, 2, status_msg[:w - 4], curses.color_pair(6))
     safe_addstr(stdscr, footer_y + 1, 2,
-                "c Konfiguration   s Start/Stop   a Autostart   r Aktualisieren   q Beenden",
+                "c configuration   s start/stop   a autostart   r refresh   q quit",
                 curses.color_pair(3))
 
     stdscr.refresh()
@@ -777,25 +776,25 @@ def draw_dashboard(stdscr, cfg, monitor, binaries_missing, regdomain, autostart,
 
 def do_start(stdscr, ap, cfg, monitor):
     if not cfg.get("iface"):
-        msg_box(stdscr, "Fehler", "Bitte zuerst in der Konfiguration eine WLAN-Schnittstelle wählen.", color=7)
-        return "Start fehlgeschlagen: keine Schnittstelle gewählt."
+        msg_box(stdscr, "Error", "Please choose a Wi-Fi interface in the configuration first.", color=7)
+        return "Start failed: no interface chosen."
     try:
         ap.start(cfg)
         monitor.refresh_now()
-        return f"Access Point gestartet (SSID: {cfg.get('ssid')})."
+        return f"Access point started (SSID: {cfg.get('ssid')})."
     except Exception as e:
-        msg_box(stdscr, "Fehler beim Start", str(e), color=7)
-        return "Start fehlgeschlagen."
+        msg_box(stdscr, "Error while starting", str(e), color=7)
+        return "Start failed."
 
 
 def do_stop(stdscr, ap, monitor):
     try:
         ap.stop()
         monitor.refresh_now()
-        return "Access Point gestoppt."
+        return "Access point stopped."
     except Exception as e:
-        msg_box(stdscr, "Fehler beim Stoppen", str(e), color=7)
-        return "Stopp fehlgeschlagen."
+        msg_box(stdscr, "Error while stopping", str(e), color=7)
+        return "Stop failed."
 
 
 def do_toggle_autostart(stdscr, cfg):
@@ -808,10 +807,10 @@ def do_toggle_autostart(stdscr, cfg):
             ap_manager.autostart_disable()
         cfg["autostart_ap"] = enable
         save_config(cfg)
-        return f"Autostart beim Systemstart {'aktiviert' if enable else 'deaktiviert'}.", ap_manager.autostart_status()
+        return f"Autostart at system boot {'enabled' if enable else 'disabled'}.", ap_manager.autostart_status()
     except Exception as e:
-        msg_box(stdscr, "Fehler", str(e), color=7)
-        return "Autostart-Änderung fehlgeschlagen.", cur
+        msg_box(stdscr, "Error", str(e), color=7)
+        return "Changing autostart failed.", cur
 
 
 def run_tui(stdscr):
@@ -822,12 +821,12 @@ def run_tui(stdscr):
     curses.use_default_colors()
     curses.init_pair(1, curses.COLOR_BLACK, curses.COLOR_GREEN)   # Header-Bar
     curses.init_pair(2, curses.COLOR_GREEN, -1)                   # OK / running
-    curses.init_pair(3, curses.COLOR_CYAN, -1)                    # Box-Rahmen
-    curses.init_pair(4, curses.COLOR_BLACK, curses.COLOR_CYAN)    # ausgewählte Zeile
-    curses.init_pair(5, curses.COLOR_GREEN, -1)                   # gutes Signal
-    curses.init_pair(6, curses.COLOR_YELLOW, -1)                  # mittel / Warnung
-    curses.init_pair(7, curses.COLOR_RED, -1)                     # schlecht / Fehler / stopped
-    curses.init_pair(8, curses.COLOR_WHITE, -1)                   # normaler Text
+    curses.init_pair(3, curses.COLOR_CYAN, -1)                    # box frame
+    curses.init_pair(4, curses.COLOR_BLACK, curses.COLOR_CYAN)    # selected row
+    curses.init_pair(5, curses.COLOR_GREEN, -1)                   # good signal
+    curses.init_pair(6, curses.COLOR_YELLOW, -1)                  # medium / warning
+    curses.init_pair(7, curses.COLOR_RED, -1)                     # bad / error / stopped
+    curses.init_pair(8, curses.COLOR_WHITE, -1)                   # normal text
 
     cfg = load_config()
     ap = ap_manager.AccessPoint()
@@ -837,9 +836,9 @@ def run_tui(stdscr):
     binaries_missing = ap_manager.check_binaries()
     regdomain = ap_manager.get_regulatory_domain()
     autostart = ap_manager.autostart_status()
-    status_msg = "Bereit."
+    status_msg = "Ready."
     if binaries_missing:
-        status_msg = "Achtung: benötigte Programme fehlen (siehe oben)."
+        status_msg = "Warning: required programs are missing (see above)."
 
     try:
         while True:
@@ -851,29 +850,29 @@ def run_tui(stdscr):
                 key = -1
 
             if key == curses.KEY_RESIZE:
-                # ncurses aktualisiert LINES/COLS nicht immer zuverlässig,
-                # bevor getmaxyx() im nächsten draw_dashboard()-Aufruf
-                # gelesen wird - hier explizit anstoßen und komplett neu
-                # zeichnen, statt auf Reste vom alten Layout zu bauen.
+                # ncurses does not always update LINES/COLS reliably before
+                # getmaxyx() is read in the next draw_dashboard() call -
+                # trigger it explicitly here and redraw completely instead
+                # of building on remnants of the old layout.
                 curses.update_lines_cols()
                 stdscr.erase()
                 stdscr.refresh()
             elif key in (ord('c'), ord('e')):
                 cfg, changed = run_config_editor(stdscr, cfg)
                 if changed:
-                    status_msg = "Konfiguration gespeichert."
+                    status_msg = "Configuration saved."
                 curses.curs_set(0)
                 stdscr.nodelay(True)
                 stdscr.timeout(300)
             elif key == ord('s'):
                 status, _, _ = monitor.snapshot()
                 if status.get("running"):
-                    if confirm(stdscr, "Access Point wirklich stoppen?"):
-                        status_msg = "Stoppe Access Point ..."
+                    if confirm(stdscr, "Really stop the access point?"):
+                        status_msg = "Stopping access point ..."
                         draw_dashboard(stdscr, cfg, monitor, binaries_missing, regdomain, autostart, status_msg)
                         status_msg = do_stop(stdscr, ap, monitor)
                 else:
-                    status_msg = "Starte Access Point ... (kann einige Sekunden dauern)"
+                    status_msg = "Starting access point ... (may take a few seconds)"
                     draw_dashboard(stdscr, cfg, monitor, binaries_missing, regdomain, autostart, status_msg)
                     status_msg = do_start(stdscr, ap, cfg, monitor)
             elif key == ord('a'):
@@ -883,12 +882,12 @@ def run_tui(stdscr):
                 regdomain = ap_manager.get_regulatory_domain()
                 autostart = ap_manager.autostart_status()
                 monitor.refresh_now()
-                status_msg = "Aktualisiert."
+                status_msg = "Refreshed."
             elif key == ord('q'):
                 status, _, _ = monitor.snapshot()
                 if status.get("running"):
-                    warn = ("Der Access Point läuft weiter im Hintergrund, auch nach dem "
-                            "Beenden dieses Dashboards. Wirklich beenden?")
+                    warn = ("The access point keeps running in the background, even after "
+                            "this dashboard is closed. Really quit?")
                     if not confirm(stdscr, warn, danger=True):
                         continue
                 break
@@ -897,15 +896,14 @@ def run_tui(stdscr):
 
 
 # ─────────────────────────────────────────────────────────
-# Nicht-interaktiver Autostart-Dienst (systemd)
+# Non-interactive autostart service (systemd)
 # ─────────────────────────────────────────────────────────
 
 def run_daemon():
-    """Wird beim Systemboot vom systemd-Dienst aufgerufen (ap_tui.py --daemon).
-    Startet den Access Point mit der gespeicherten Konfiguration (falls
-    Autostart aktiviert ist) und hält den Prozess anschließend am Leben,
-    damit systemd den Dienst verwalten und beim Stoppen den Access Point
-    sauber wieder abbauen kann."""
+    """Called at system boot by the systemd service (ap_tui.py --daemon).
+    Starts the access point with the saved configuration (if autostart
+    is enabled) and then keeps the process alive, so systemd can manage
+    the service and cleanly tear the access point down when stopping."""
     cfg = load_config()
     ap = ap_manager.AccessPoint()
     stop_event = threading.Event()
@@ -921,38 +919,38 @@ def run_daemon():
         for attempt in range(6):
             try:
                 ap.start(cfg)
-                print(f"Access Point automatisch gestartet (SSID: {cfg.get('ssid')}).")
+                print(f"Access point started automatically (SSID: {cfg.get('ssid')}).")
                 started = True
                 break
             except Exception as e:
-                print(f"Autostart-Versuch {attempt + 1}/6 fehlgeschlagen: {e}")
+                print(f"Autostart attempt {attempt + 1}/6 failed: {e}")
                 if stop_event.wait(timeout=5):
                     break
         if not started and not stop_event.is_set():
-            print("Automatischer Start des Access Points nach mehreren Versuchen fehlgeschlagen.")
+            print("Automatic start of the access point failed after several attempts.")
     else:
-        print("Autostart deaktiviert oder keine Schnittstelle konfiguriert - Dienst bleibt inaktiv.")
+        print("Autostart disabled or no interface configured - service stays inactive.")
 
     while not stop_event.is_set():
         stop_event.wait(timeout=2)
 
     if ap.is_running:
-        print("Beende Access Point ...")
+        print("Stopping access point ...")
         ap.stop()
 
 
 def main():
     parser = argparse.ArgumentParser(
         prog="ap-tui",
-        description="Access Point Terminal-Dashboard",
+        description="Access point terminal dashboard",
     )
     parser.add_argument("--daemon", action="store_true",
-                         help="Nicht-interaktiver Modus für den systemd-Autostart-Dienst")
+                         help="Non-interactive mode for the systemd autostart service")
     args = parser.parse_args()
 
     if os.geteuid() != 0:
-        die("Dieses Programm muss als root laufen (sudo), da ip/iw/hostapd/dnsmasq/iptables "
-            "Root-Rechte benötigen.")
+        die("This program must run as root (sudo), because ip/iw/hostapd/dnsmasq/iptables "
+            "need root privileges.")
 
     if args.daemon:
         run_daemon()
