@@ -1,81 +1,65 @@
-# Access Point Dashboard (Terminal-Version)
+# Access Point Dashboard (terminal version)
 
-Eigenständige Python-Anwendung, die deinen USB-WLAN-Dongle
-(z. B. Realtek `0bda:c811`, 802.11ac) oder eine interne PCIe-Karte
-(z. B. MediaTek MT7921, Wi-Fi 6) in einen Access Point verwandelt –
-jetzt als **htop-artiges Terminal-Dashboard** (`curses`), im Stil
-deiner anderen ox-*-Terminal-Tools (`hmradio.py`, `dockerdash.py`,
-`news.py`, `skript.py`) statt als Webanwendung.
+*Deutsche Version: [README_de.md](README_de.md)*
 
-Die App steuert `hostapd` und `dnsmasq` weiterhin direkt als Prozesse
-(kein NetworkManager, kein Docker), zeigt Karten-Fähigkeiten,
-IP-Konfiguration und verbundene Geräte live an.
+A standalone Python application that turns your USB Wi-Fi dongle (e.g. Realtek `0bda:c811`, 802.11ac) or an internal
+PCIe card (e.g. MediaTek MT7921, Wi-Fi 6) into an access point — as an **htop-like terminal dashboard** (`curses`), in
+the style of the other ox terminal tools (`hmradio.py`, `dockerdash.py`, `news.py`, `skript.py`) instead of a web
+application.
 
-**Was sich geändert hat:** Statt eines Flask-Webservers mit Browser-GUI
-läuft jetzt alles in `ap_tui.py` direkt im Terminal. Die komplette
-Kernlogik (`ap_manager.py`: Interface-Erkennung, hostapd/dnsmasq-Steuerung,
-NAT, Autostart) ist **unverändert** und identisch mächtig wie vorher –
-nur die Oberfläche ist eine Terminal-UI statt HTML/CSS/JS. Die
-Web-Dateien (`app.py`, `templates/index.html`, `static/style.css`)
-werden nicht mehr benötigt und können gelöscht werden.
+The app controls `hostapd` and `dnsmasq` directly as processes (no NetworkManager, no Docker) and shows card
+capabilities, IP configuration and connected devices live.
 
-## Warum kein Docker?
+**History:** this used to be a Flask web server with a browser GUI. Now everything runs in `ap_tui.py` directly in the
+terminal. The complete core logic (`ap_manager.py`: interface detection, hostapd/dnsmasq control, NAT, autostart) is
+**unchanged** and just as capable as before — only the user interface is a terminal UI instead of HTML/CSS/JS.
 
-Ein Access Point braucht direkten Zugriff auf den physischen WLAN-Chip im
-AP-Modus (`nl80211`), Kontrolle über Routing/iptables des Host-Kernels und
-tiefe Interaktion mit dem Netzwerk-Stack. Das lässt sich in einem Container
-nicht sauber abbilden – deshalb läuft diese App direkt auf dem Ubuntu-Host,
-wie ein klassisches System-Tool.
+## Why not Docker?
 
-## Interne PCIe-Karten (z. B. MediaTek MT7921, Wi-Fi 6)
+An access point needs direct access to the physical Wi-Fi chip in AP mode (`nl80211`), control over the host kernel's
+routing/iptables and deep interaction with the network stack. That cannot be mapped cleanly into a container — so this
+app runs directly on the Ubuntu host, like a classic system tool.
 
-Die App erkennt jede vom Kernel bereitgestellte WLAN-Schnittstelle
-automatisch über `iw dev` – egal ob USB-Dongle oder interne PCIe-Karte wie
-der MT7921. Ein Unterschied: eine PCIe-Karte hat keine USB-ID, im
-Interface-Auswahldialog steht dann einfach "usb=–", das ist normal.
+## Internal PCIe cards (e.g. MediaTek MT7921, Wi-Fi 6)
 
-Vor dem ersten Start prüfen:
+The app automatically detects every Wi-Fi interface the kernel provides via `iw dev` — whether a USB dongle or an
+internal PCIe card like the MT7921. One difference: a PCIe card has no USB ID, so the interface selection dialog simply
+shows "usb=–"; that is normal.
+
+Check before the first start:
 
 ```bash
-lsmod | grep mt76                 # Treiber geladen? (mt7921e, mt76, …)
-iw dev                            # Interface-Name, z.B. wlp58s0
-iw list | grep -A 10 "Supported interface modes"   # muss "* AP" enthalten
+lsmod | grep mt76                 # driver loaded? (mt7921e, mt76, …)
+iw dev                            # interface name, e.g. wlp58s0
+iw list | grep -A 10 "Supported interface modes"   # must contain "* AP"
 ```
 
-Typische Stolpersteine beim MT7921:
+Typical pitfalls with the MT7921:
 
-- **Firmware zu alt** → `AP` fehlt in der Modus-Liste oder hostapd bricht
-  mit `-EOPNOTSUPP` ab. Fix: `sudo apt install --reinstall linux-firmware`
-  und neu starten.
-- **Kernel zu alt** → AP-Modus beim MT7921 ist erst ab ca. Kernel 5.19/6.x
-  wirklich stabil. Bei Ubuntu 22.04 ggf. HWE-Kernel installieren:
-  `sudo apt install linux-generic-hwe-22.04`.
-- **rfkill-Sperre** (Flugmodus/Fn-Taste) – wird von der App beim Start
-  automatisch aufgehoben (`rfkill unblock wifi`), lässt sich aber auch
-  manuell prüfen: `rfkill list`.
-- **Karte ist bereits verbunden**: Da eine interne Karte meist die normale
-  WLAN-Verbindung des Rechners ist, trennt die App beim Start aktiv die
-  bestehende Verbindung (`nmcli device disconnect`), bevor sie das
-  Interface übernimmt. Für Internet-Freigabe daher eine andere
-  Schnittstelle als Uplink wählen (z. B. Ethernet).
-- **Eine Karte kann nicht gleichzeitig Uplink und AP sein**: Für die
-  Internet-Weiterleitung brauchst du eine zweite Netzwerkverbindung
-  (Kabel-Ethernet oder eine zweite WLAN-Karte) als Uplink-Schnittstelle.
+- **Firmware too old** → `AP` is missing from the mode list, or hostapd aborts with `-EOPNOTSUPP`. Fix:
+  `sudo apt install --reinstall linux-firmware` and reboot.
+- **Kernel too old** → AP mode on the MT7921 is only really stable from about kernel 5.19/6.x. On Ubuntu 22.04,
+  install the HWE kernel if needed: `sudo apt install linux-generic-hwe-22.04`.
+- **rfkill block** (airplane mode / Fn key) — the app lifts it automatically at start (`rfkill unblock wifi`); you
+  can also check it manually: `rfkill list`.
+- **Card is already connected:** since an internal card is usually the computer's normal Wi-Fi connection, the app
+  actively disconnects the existing connection at start (`nmcli device disconnect`) before taking over the interface.
+  For internet sharing, choose a different interface as the uplink (e.g. Ethernet).
+- **One card cannot be uplink and AP at the same time:** for internet forwarding you need a second network
+  connection (wired Ethernet or a second Wi-Fi card) as the uplink interface.
 
-## Voraussetzungen
+## Requirements
 
 ```bash
 sudo apt update
 sudo apt install -y hostapd dnsmasq iw python3
 ```
 
-Keine externen Python-Pakete nötig (kein Flask mehr) – `curses`, `json`
-usw. sind Teil der Python-Standardbibliothek unter Linux.
+No external Python packages needed (no Flask any more) — `curses`, `json` etc. are part of the Python standard
+library on Linux.
 
-**Wichtig für deinen Realtek-Dongle (Chipsatz RTL8811AU, ID `0bda:c811`):**
-Der Standard-Ubuntu-Kernel hat für diesen Chip oft keinen oder nur einen
-eingeschränkten Treiber (kein AP-Modus). In der Regel brauchst du den
-DKMS-Treiber, z. B.:
+**Important for the Realtek dongle (chipset RTL8811AU, ID `0bda:c811`):** the standard Ubuntu kernel often has no
+driver, or only a limited one (no AP mode), for this chip. You usually need the DKMS driver, e.g.:
 
 ```bash
 sudo apt install -y dkms git build-essential
@@ -84,160 +68,128 @@ cd 8811au-20210629
 sudo ./install-driver.sh
 ```
 
-Nach der Installation prüfst du, ob der Chip AP-fähig ist:
+After installing, check whether the chip supports AP mode:
 
 ```bash
 iw list | grep -A 10 "Supported interface modes"
 ```
 
-Steht `AP` in der Liste, funktioniert das Dashboard direkt. Im
-Interface-Auswahldialog siehst du diese Info übrigens auch selbst
-(Spalte "AP✓"/"AP✗") – so siehst du sofort, ob dein Treiber-Setup passt.
+If `AP` is in the list, the dashboard works right away. The interface selection dialog shows this as well (column
+"AP✓"/"AP✗"), so you can see immediately whether your driver setup is right.
 
-`hostapd` und `dnsmasq` dürfen dabei **nicht** als System-Dienste aktiv
-laufen (sie würden mit den von der App gestarteten Instanzen kollidieren):
+`hostapd` and `dnsmasq` must **not** be running as system services (they would collide with the instances the app
+starts):
 
 ```bash
 sudo systemctl disable --now hostapd dnsmasq 2>/dev/null || true
 ```
 
-Die App startet und beendet beide Prozesse selbst, projektlokal, mit
-eigenen Konfigurationsdateien unter `run/`.
+The app starts and stops both processes itself, locally in the project, with its own configuration files under `run/`.
 
-## Installation & Start
+## Installation & start
 
 ```bash
-cd ap_webgui
+cd ap-tui
 chmod +x run.sh
 ./run.sh
 ```
 
-`run.sh` startet automatisch mit `sudo` neu (root wird für `ip`, `iw`,
-`hostapd`, `dnsmasq`, `iptables` benötigt) und ruft dann `ap_tui.py` auf.
+`run.sh` restarts itself with `sudo` (root is needed for `ip`, `iw`, `hostapd`, `dnsmasq`, `iptables`) and then calls
+`ap_tui.py`.
 
-Manueller Start (falls du dein eigenes venv nutzt oder direkt aufrufen
-willst):
+Manual start (if you use your own venv or want to call it directly):
 
 ```bash
 sudo python3 ap_tui.py
 ```
 
-## Bedienung
+## Usage
 
-Das Dashboard zeigt drei Bereiche: **Konfiguration**, **Status** und
-**Verbundene Geräte** – alles live aktualisiert.
+The dashboard has three areas: **Configuration**, **Status** and **Connected devices** — all updated live.
 
-Tastenkürzel im Hauptbildschirm:
+Keys on the main screen:
 
-| Taste | Aktion |
+| Key | Action |
 |---|---|
-| `c` / `e` | Konfiguration bearbeiten |
-| `s` | Access Point starten / stoppen |
-| `a` | Autostart beim Systemboot ein-/ausschalten |
-| `r` | Ansicht aktualisieren (Interfaces, Regulierungsdomäne, Programme) |
-| `q` | Beenden |
+| `c` / `e` | edit configuration |
+| `s` | start / stop the access point |
+| `a` | enable / disable autostart at system boot |
+| `r` | refresh the view (interfaces, regulatory domain, programs) |
+| `q` | quit |
 
-Im Konfigurations-Bildschirm (`c`):
+On the configuration screen (`c`):
 
-| Taste | Aktion |
+| Key | Action |
 |---|---|
-| `↑` / `↓` | Feld wählen |
-| `Enter` / `Leertaste` | Feld bearbeiten (Text-Eingabe, Auswahlliste oder Ja/Nein-Umschalter) |
-| `s` | Speichern & zurück zum Dashboard |
-| `Esc` | Änderungen verwerfen & zurück |
+| `↑` / `↓` | select field |
+| `Enter` / `Space` | edit field (text input, selection list or yes/no toggle) |
+| `s` | save & back to the dashboard |
+| `Esc` | discard changes & back |
 
-Alle Felder aus der bisherigen Web-Oberfläche sind vorhanden:
+All fields of the former web interface are available:
 
-1. **WLAN-Schnittstelle** – Auswahlliste aller erkannten Interfaces mit
-   Status (UP/DOWN), AP-Fähigkeit, Treiber und USB-ID.
-2. **SSID, Passwort** (leer = offenes Netz, sonst min. 8 Zeichen WPA2).
-3. **Band (2,4/5 GHz), Kanal, Kanalbreite, WLAN-Standard** – die
-   Kanalliste wird live aus den tatsächlichen Fähigkeiten deines
-   Dongles befüllt (inkl. Warnhinweis/Bestätigung bei DFS-Kanälen im
-   5-GHz-Band). Ist keine Kanalliste ermittelbar, kannst du den Kanal
-   manuell als Zahl eingeben.
-4. **Versteckte SSID** (Ja/Nein).
-5. **Netzwerk**: AP-IP, Prefix, Netzmaske, DHCP-Bereich, DNS für die
-   Clients.
-6. **Internet-Weiterleitung**: ein-/ausschalten, dazu eine
-   Uplink-Schnittstelle aus einer Auswahlliste wählen (z. B. `eth0`) –
-   die App richtet automatisch NAT (`iptables MASQUERADE`) und
-   IP-Forwarding ein und macht beides beim Stoppen wieder rückgängig.
+1. **Wi-Fi interface** — selection list of all detected interfaces with status (UP/DOWN), AP capability, driver and
+   USB ID.
+2. **SSID, password** (empty = open network, otherwise at least 8 characters, WPA2).
+3. **Band (2.4/5 GHz), channel, channel width, Wi-Fi standard** — the channel list is filled live from the actual
+   capabilities of your adapter (including a warning/confirmation for DFS channels in the 5 GHz band). If no channel
+   list can be determined, you can enter the channel manually as a number.
+4. **Hidden SSID** (yes/no).
+5. **Network:** AP IP, prefix, netmask, DHCP range, DNS for the clients.
+6. **Internet forwarding:** on/off, plus an uplink interface from a selection list (e.g. `eth0`) — the app sets up NAT
+   (`iptables MASQUERADE`) and IP forwarding automatically and reverts both when stopping.
 
-Nach dem Speichern (`s`) im Dashboard **"Access Point starten"** (`s`
-im Hauptbildschirm). Im Dashboard siehst du live: Status, Laufzeit,
-Regulierungsdomäne, Autostart-Status sowie die Tabelle der verbundenen
-Geräte (MAC, IP, Hostname, Signalstärke, Verbindungsdauer, RX/TX).
+After saving (`s`), start the access point from the dashboard (`s` on the main screen). The dashboard shows live:
+status, uptime, regulatory domain, autostart status and the table of connected devices (MAC, IP, hostname, signal
+strength, connection time, RX/TX).
 
-## Was die App beim Start automatisch macht
+## What the app does automatically at start
 
-- Nimmt das gewählte Interface aus der Verwaltung von NetworkManager
-  (`nmcli device set <iface> managed no`), damit es nicht dazwischenfunkt.
-- Setzt die statische AP-IP auf das Interface.
-- Schreibt `hostapd.conf` / `dnsmasq.conf` unter `run/` und startet beide
-  Prozesse.
-- `dnsmasq` läuft nur als DHCP-Server (`port=0`), damit es nicht mit dem
-  auf Ubuntu üblichen `systemd-resolved` (DNS auf Port 53) kollidiert.
-- Bei aktivierter Internet-Weiterleitung: `ip_forward` aktivieren,
-  `iptables`-NAT-Regeln setzen.
+- Takes the selected interface out of NetworkManager's control (`nmcli device set <iface> managed no`) so it does not
+  interfere.
+- Sets the static AP IP on the interface.
+- Writes `hostapd.conf` / `dnsmasq.conf` under `run/` and starts both processes.
+- `dnsmasq` runs only as a DHCP server (`port=0`), so it does not collide with `systemd-resolved` (DNS on port 53),
+  which is common on Ubuntu.
+- With internet forwarding enabled: enables `ip_forward` and sets the `iptables` NAT rules.
 
-Beim Stoppen wird das alles vollständig rückgängig gemacht: Prozesse
-beenden, IP vom Interface entfernen, `iptables`-Regeln löschen,
-`ip_forward` auf den vorherigen Zustand zurücksetzen, Interface wieder an
-NetworkManager übergeben.
+When stopping, all of this is reverted completely: processes are stopped, the IP is removed from the interface, the
+`iptables` rules are deleted, `ip_forward` is restored to its previous state, and the interface is handed back to
+NetworkManager.
 
-**Hinweis:** Genau wie bei der bisherigen Web-Version laufen `hostapd`
-und `dnsmasq` als Kindprozesse dieser Anwendung. Beendest du das
-Dashboard mit `q`, während der Access Point aktiv ist, bekommst du eine
-Warnung – die Prozesse laufen dann als verwaiste Hintergrundprozesse
-weiter, lassen sich aber nicht mehr über ein neu gestartetes Dashboard
-(neuer Python-Prozess ohne die alten Prozess-Handles) sauber stoppen.
-Am zuverlässigsten stoppst du den AP daher **vor** dem Beenden mit `s`,
-oder lässt das Dashboard einfach offen/im Hintergrund (z. B. in `tmux`
-oder `screen`) laufen.
+**Note:** `hostapd` and `dnsmasq` run as child processes of this application. If you quit the dashboard with `q` while
+the access point is active, you get a warning — the processes keep running as orphaned background processes, but a
+newly started dashboard (a new Python process without the old process handles) cannot stop them cleanly. The most
+reliable way is therefore to stop the AP with `s` **before** quitting, or to simply keep the dashboard running (e.g.
+in `tmux` or `screen`).
 
-## Autostart beim Systemboot & WLAN-Standard
+## Autostart at system boot & Wi-Fi standard
 
-Im Dashboard gibt es die Taste `a` für den Autostart beim Systemboot:
-richtet einen `systemd`-Dienst (`ap-tui.service`) ein, der beim Booten
-automatisch als root die zuletzt gespeicherte Konfiguration lädt und den
-Access Point startet (mit ein paar Wiederholversuchen, falls die
-WLAN-Hardware beim Boot noch nicht sofort bereit ist) – ganz ohne
-Terminal-UI, als schlanker Hintergrunddienst. Zum Deaktivieren einfach
-`a` erneut drücken – der Dienst wird dann automatisch wieder
-deinstalliert (`systemctl disable`, Unit-Datei gelöscht).
+Key `a` on the dashboard sets up autostart at system boot: a `systemd` service (`ap-tui.service`) that, at boot, runs
+as root, loads the last saved configuration and starts the access point (with a few retries in case the Wi-Fi hardware
+is not ready immediately at boot) — without the terminal UI, as a lean background service. To disable it, press `a`
+again — the service is then uninstalled automatically (`systemctl disable`, unit file deleted).
 
-Willst du den Dienst-Status manuell prüfen:
+To check the service status manually:
 
 ```bash
 sudo systemctl status ap-tui
 sudo journalctl -u ap-tui -f
 ```
 
-Zum interaktiven Bedienen/Beobachten öffnest du weiterhin `./run.sh` –
-das ist unabhängig vom Autostart-Dienst.
+For interactive control and monitoring, open `./run.sh` as usual — that is independent of the autostart service.
 
-**WLAN-Standard**: Auswahl zwischen 802.11n (kompatibelste Option),
-802.11ac (nur 5 GHz, falls die Karte VHT unterstützt) und 802.11ax/Wi-Fi 6
-(falls die Karte HE unterstützt – z. B. MT7921 auf beiden Bändern). Die
-Auswahlmöglichkeiten passen sich automatisch an das gewählte Band an
-(z. B. ist `ac` im 2,4-GHz-Band nicht wählbar).
+**Wi-Fi standard:** choose between 802.11n (most compatible), 802.11ac (5 GHz only, if the card supports VHT) and
+802.11ax/Wi-Fi 6 (if the card supports HE — e.g. the MT7921 on both bands). The options adapt automatically to the
+selected band (e.g. `ac` cannot be selected on 2.4 GHz).
 
-## Hinweise
+## Notes
 
-- Die App muss als **root** laufen – ohne Root-Rechte bricht sie beim
-  Start sofort mit einer entsprechenden Meldung ab.
-- **80 MHz-Kanalbreite** (VHT80) ist experimentell: die Mitten-Frequenz wird
-  automatisch aus einer Standard-Tabelle abgeleitet, funktioniert aber nicht
-  mit jedem Treiber/Regulierungsdomäne zuverlässig. Bei Problemen auf
-  20 MHz oder 40 MHz zurückstellen.
-- Fehlende Programme (hostapd/dnsmasq/iw/ip/iptables) werden im
-  Dashboard oben als Warnbanner angezeigt.
-- Logs von `hostapd`/`dnsmasq` liegen bei Startproblemen unter
-  `run/hostapd.log` bzw. `run/dnsmasq.log` und werden bei Fehlstart auch
-  im Dashboard als Fehlermeldung angezeigt.
-- Konfiguration (SSID, Passwort etc.) wird weiterhin in `config.json` im
-  Projektordner gespeichert (Klartext, analog zu den anderen Projekten).
-- `app.py`, `templates/index.html` und `static/style.css` aus der
-  bisherigen Web-Version werden nicht mehr gebraucht und können gelöscht
-  werden, sobald du mit der Terminal-Version zufrieden bist.
+- The app must run as **root** — without root privileges it aborts immediately at start with a corresponding message.
+- **80 MHz channel width** (VHT80) is experimental: the center frequency is derived automatically from a standard
+  table, but does not work reliably with every driver/regulatory domain. If you have problems, switch back to 20 MHz
+  or 40 MHz.
+- Missing programs (hostapd/dnsmasq/iw/ip/iptables) are shown as a warning banner at the top of the dashboard.
+- If the start fails, the `hostapd`/`dnsmasq` logs are in `run/hostapd.log` and `run/dnsmasq.log`; the error is also
+  shown in the dashboard.
+- The configuration (SSID, password etc.) is stored in `config.json` in the project folder (plain text).
